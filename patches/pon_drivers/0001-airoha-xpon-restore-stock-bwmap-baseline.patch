@@ -1,0 +1,66 @@
+diff --git a/airoha-xpon/Makefile b/airoha-xpon/Makefile
+index b36bccd..f34b34e 100644
+--- a/airoha-xpon/Makefile
++++ b/airoha-xpon/Makefile
+@@ -6,7 +6,7 @@ include $(TOPDIR)/rules.mk
+ include $(INCLUDE_DIR)/kernel.mk
+ 
+ PKG_NAME:=airoha-xpon
+-PKG_RELEASE:=70
++PKG_RELEASE:=71
+ PKG_LICENSE:=GPL-2.0-only
+ 
+ include $(INCLUDE_DIR)/package.mk
+diff --git a/airoha-xpon/src/airoha-xpon-regs.h b/airoha-xpon/src/airoha-xpon-regs.h
+index f505ff8..8df6d84 100644
+--- a/airoha-xpon/src/airoha-xpon-regs.h
++++ b/airoha-xpon/src/airoha-xpon-regs.h
+@@ -138,6 +138,9 @@
+ #define AIROHA_XGPON_BWM_O49_NO_DEFAULT_TCONT_GRANT BIT(16)
+ #define AIROHA_XGPON_BWM_O2349_CONTINUOUS_GRANT     BIT(17)
+ 
++/* Stock AN7583 BWmap check baseline: optional grant filters disabled. */
++#define AIROHA_XGPON_BWM_CHK_CTRL_STOCK 0x00820000
++
+ /*
+  * Bits 3 and 4 select hardware generation and verification of OMCI MIC with
+  * the current OIK. Cleared bits report no_mic in RX descriptors and require
+diff --git a/airoha-xpon/src/airoha-xpon-xgpon.c b/airoha-xpon/src/airoha-xpon-xgpon.c
+index fb86a12..38ddca0 100644
+--- a/airoha-xpon/src/airoha-xpon-xgpon.c
++++ b/airoha-xpon/src/airoha-xpon-xgpon.c
+@@ -4,12 +4,18 @@
+ #include <linux/bitfield.h>
+ #include <linux/delay.h>
+ #include <linux/iopoll.h>
++#include <linux/module.h>
+ #include <linux/workqueue.h>
+ 
+ #include "airoha-xpon-private.h"
+ #include "airoha-xpon-omci.h"
+ #include "airoha-xpon-xgpon.h"
+ 
++static bool xgpon_stock_bwmap = true;
++module_param(xgpon_stock_bwmap, bool, 0644);
++MODULE_PARM_DESC(xgpon_stock_bwmap,
++                 "Restore the stock XG-PON BWmap check baseline at MAC activation (default: yes)");
++
+ static void airoha_xpon_xgpon_release_mac_interfaces(struct airoha_xpon *xpon)
+ {
+ 	/* Clear MBI/MPI stop bits after SW_RST is released. */
+@@ -415,6 +421,15 @@ static int airoha_xpon_xgpon_start_control(struct airoha_xpon *xpon)
+ 	airoha_xpon_xgpon_counters_start(xpon);
+ 	airoha_xpon_xgpon_release_mac_interfaces(xpon);
+ 	airoha_xgpon_write(xpon, AIROHA_XGPON_US_PROF_VLD, 0);
++	/*
++	 * Optional BWmap filters survive MAC reset. On AN7583 an inherited
++	 * 0x00821f1f setting blocks the registration ACK, so the OLT dequeues
++	 * the ONU right after O5 (PLOAM Deactivate_ONU-ID). Restore the stock
++	 * baseline unless explicitly disabled.
++	 */
++	if (xgpon_stock_bwmap)
++		airoha_xgpon_write(xpon, AIROHA_XGPON_DBG_BWM_CHK_CTRL,
++		                   AIROHA_XGPON_BWM_CHK_CTRL_STOCK);
+ 	airoha_xgpon_update_bits(xpon, AIROHA_XGPON_RSP_TIME,
+ 	                         AIROHA_XGPON_RESPONSE_TIME_MASK, 0x551);
+ 	airoha_xgpon_update_bits(xpon, AIROHA_XGPON_O23_O4_PLOAMU_CTRL,

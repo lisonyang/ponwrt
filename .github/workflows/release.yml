@@ -26,12 +26,10 @@ jobs:
     name: Build ${{ matrix.target }}
     runs-on: ubuntu-24.04
     timeout-minutes: 360
-    environment: release
     strategy:
       fail-fast: false
       matrix:
         target:
-          - an7581
           - an7583
 
     steps:
@@ -69,6 +67,12 @@ jobs:
       - name: Install feeds
         run: |
           ./scripts/feeds update -a
+          for p in "$PWD"/patches/pon_drivers/*.patch; do
+            [ -f "$p" ] || continue
+            echo "Applying $p to feeds/pon_drivers"
+            git -C feeds/pon_drivers apply --check "$p"
+            git -C feeds/pon_drivers apply "$p"
+          done
           ./scripts/feeds install -a
 
       - name: Load repository signing key
@@ -85,8 +89,15 @@ jobs:
         run: |
           ./scripts/kconfig.pl + \
             "configs/${{ matrix.target }}.config" \
-            configs/release.config > .config
+            configs/release.config > .config.base
+          ./scripts/kconfig.pl + \
+            .config.base \
+            configs/custom.config > .config
+          rm -f .config.base
           make defconfig
+          grep -E "^CONFIG_PACKAGE_(kmod-airoha-xpon|curl|htop|nano|zram-swap|kmod-zram|luci-app-pon)=" .config
+          grep -n "AIROHA_XGPON_BWM_CHK_CTRL_STOCK" feeds/pon_drivers/airoha-xpon/src/airoha-xpon-regs.h
+          grep -n "PKG_RELEASE:=" feeds/pon_drivers/airoha-xpon/Makefile
 
       - name: Download sources
         run: make download -j"$(nproc)"
